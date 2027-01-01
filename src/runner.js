@@ -17,6 +17,8 @@ export class CyberRunner {
     this.crashTime = 0;
     this.dashPulse = 0;
     this.edgeBumpTilt = 0;
+    this.currentGroundY = 0;
+    this.currentSlope = 0;
 
     this._buildMaterials();
     this._buildHumanoid();
@@ -360,12 +362,13 @@ export class CyberRunner {
 
   emitLaneBurst(dir) {
     const baseX = this.root.position.x;
+    const baseY = this.root.position.y;
     const baseZ = this.root.position.z;
     for (let i = 0; i < 10; i++) {
       const sideSpread = -dir * (2.6 + Math.random() * 4.2);
       this._spawnParticle(
         baseX - dir * 0.2,
-        0.25 + Math.random() * 1.15,
+        baseY + 0.25 + Math.random() * 1.15,
         baseZ + (Math.random() - 0.5) * 0.4,
         sideSpread,
         (Math.random() - 0.2) * 2.4,
@@ -379,13 +382,14 @@ export class CyberRunner {
 
   emitCrashBurst() {
     const baseX = this.root.position.x;
+    const baseY = this.root.position.y;
     const baseZ = this.root.position.z;
     for (let i = 0; i < 28; i++) {
       const angle = Math.random() * Math.PI * 2;
       const spd = 3.0 + Math.random() * 7.5;
       this._spawnParticle(
         baseX + (Math.random() - 0.5) * 0.35,
-        0.5 + Math.random() * 1.2,
+        baseY + 0.5 + Math.random() * 1.2,
         baseZ - 0.25,
         Math.cos(angle) * spd,
         1.8 + Math.random() * 6.5,
@@ -415,18 +419,29 @@ export class CyberRunner {
     this.root.position.x = x;
   }
 
+  setPosition(x, y, slope = 0) {
+    this.root.position.x = x;
+    this.root.position.y = y;
+    this.currentGroundY = y;
+    this.currentSlope = slope;
+    this.groundRingGroup.rotation.x = Math.atan(slope);
+  }
+
   reset() {
     this.root.position.set(0, 0, PLAYER.Z);
     this.bodyPivot.position.set(0, 0, 0);
     this.bodyPivot.rotation.set(-0.14, 0, 0);
     this.headGroup.rotation.set(0.1, 0, 0);
     this.groundRingGroup.visible = true;
+    this.groundRingGroup.rotation.x = 0;
     this.groundRingMat.color.setHex(COLORS.CYAN);
     this.groundRingMat.opacity = 0.55;
     this.stridePhase = 0;
     this.crashTime = 0;
     this.dashPulse = 0;
     this.edgeBumpTilt = 0;
+    this.currentGroundY = 0;
+    this.currentSlope = 0;
 
     for (const p of this.particles) {
       p.life = 0;
@@ -444,7 +459,7 @@ export class CyberRunner {
       }
       p.vy -= 9.5 * dt;
       p.mesh.position.x += p.vx * dt;
-      p.mesh.position.y = Math.max(0.04, p.mesh.position.y + p.vy * dt);
+      p.mesh.position.y = Math.max(this.currentGroundY + 0.04, p.mesh.position.y + p.vy * dt);
       p.mesh.position.z += p.vz * dt;
       p.mesh.rotation.x += 8 * dt;
       p.mesh.rotation.y += 6 * dt;
@@ -503,11 +518,12 @@ export class CyberRunner {
     this.bodyPivot.position.y = Math.abs(c) * (state === 'title' ? 0.065 : 0.105);
     this.bodyPivot.position.z = 0;
 
-    // Forward sprint lean (-Z is forward -> negative rotation.x)
+    // Forward sprint lean (-Z is forward -> negative rotation.x), gently tilted with course slope
+    const slopeTilt = Math.atan(this.currentSlope) * 0.35;
     const targetLean =
-      state === 'title'
+      (state === 'title'
         ? -0.14
-        : -0.16 - Math.min(0.12, Math.max(0, speed - 22) * 0.0022);
+        : -0.16 - Math.min(0.12, Math.max(0, speed - 22) * 0.0022)) + slopeTilt;
 
     this.edgeBumpTilt = THREE.MathUtils.lerp(this.edgeBumpTilt, 0, Math.min(1, dt * 14));
     this.dashPulse = Math.max(0, this.dashPulse - dt * 3.8);

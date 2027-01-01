@@ -1,5 +1,12 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { COLORS, LANE_WIDTH, TRACK_LENGTH, TRACK_WIDTH } from './config.js';
+import {
+  COLORS,
+  getRoadElevation,
+  getRoadSlope,
+  LANE_WIDTH,
+  TRACK_LENGTH,
+  TRACK_WIDTH,
+} from './config.js';
 
 const ARCH_COUNT = 16;
 const ARCH_SPACING = 14;
@@ -7,11 +14,15 @@ const MONOLITH_COUNT = 32;
 const MONOLITH_SPAN = 224;
 const STREAK_COUNT = 180;
 const TILE_LENGTH = 14;
+const ROAD_SEGMENTS = 140;
+const ROAD_CENTER_Z = -85;
+const ABYSS_Y = -12.0;
 
 export class CyberWorld {
   constructor(scene, maxAnisotropy = 4) {
     this.scene = scene;
     this.maxAnisotropy = Math.min(8, maxAnisotropy || 1);
+    this.deformableMeshes = [];
 
     this.scene.background = new THREE.Color(COLORS.BG);
     this.scene.fog = new THREE.FogExp2(COLORS.FOG, 0.0085);
@@ -24,6 +35,69 @@ export class CyberWorld {
     this._buildMonoliths();
     this._buildHorizonLandmark();
     this._buildSpeedStreaks();
+    this._updateTrackElevation(0);
+  }
+
+  _registerDeformable(mesh, centerZ, updateNormals = false) {
+    const pos = mesh.geometry.attributes.position;
+    const count = pos.count;
+    const baseY = new Float32Array(count);
+    const baseZ = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      baseY[i] = pos.getY(i);
+      baseZ[i] = pos.getZ(i);
+    }
+    mesh.frustumCulled = false;
+    this.deformableMeshes.push({
+      geometry: mesh.geometry,
+      baseY,
+      baseZ,
+      centerZ,
+      updateNormals,
+    });
+  }
+
+  _updateTrackElevation(worldDistance) {
+    const elevCache = new Map();
+    const slopeCache = new Map();
+
+    const sampleElev = (worldZ) => {
+      const key = Math.round(worldZ * 100);
+      let val = elevCache.get(key);
+      if (val === undefined) {
+        val = getRoadElevation(worldDistance - worldZ);
+        elevCache.set(key, val);
+      }
+      return val;
+    };
+
+    const sampleSlope = (worldZ) => {
+      const key = Math.round(worldZ * 100);
+      let val = slopeCache.get(key);
+      if (val === undefined) {
+        val = getRoadSlope(worldDistance - worldZ);
+        slopeCache.set(key, val);
+      }
+      return val;
+    };
+
+    for (const entry of this.deformableMeshes) {
+      const pos = entry.geometry.attributes.position;
+      const norm = entry.updateNormals ? entry.geometry.attributes.normal : null;
+      const count = pos.count;
+      for (let i = 0; i < count; i++) {
+        const localZ = entry.baseZ[i];
+        const worldZ = entry.centerZ + localZ;
+        pos.setY(i, entry.baseY[i] + sampleElev(worldZ));
+        if (norm) {
+          const slope = sampleSlope(worldZ);
+          const invLen = 1 / Math.hypot(1, slope);
+          norm.setXYZ(i, 0, invLen, slope * invLen);
+        }
+      }
+      pos.needsUpdate = true;
+      if (norm) norm.needsUpdate = true;
+    }
   }
 
   _buildLights() {
@@ -136,7 +210,7 @@ export class CyberWorld {
 
   _buildRoad() {
     this.trackTexture = this._createTrackTexture();
-    const roadGeo = new THREE.PlaneGeometry(TRACK_WIDTH, TRACK_LENGTH);
+    const roadGeo = new THREE.PlaneGeometry(TRACK_WIDTH, TRACK_LENGTH, 1, ROAD_SEGMENTS);
     roadGeo.rotateX(-Math.PI / 2);
 
     const roadMat = new THREE.MeshStandardMaterial({
@@ -149,39 +223,54 @@ export class CyberWorld {
     });
 
     this.road = new THREE.Mesh(roadGeo, roadMat);
-    this.road.position.set(0, 0, -85);
+    this.road.position.set(0, 0, ROAD_CENTER_Z);
+    this._registerDeformable(this.road, ROAD_CENTER_Z, true);
     this.scene.add(this.road);
   }
 
   _buildGuardRails() {
     const railX = TRACK_WIDTH / 2 + 0.16;
-    const curbGeo = new THREE.BoxGeometry(0.32, 0.26, TRACK_LENGTH);
     const curbMat = new THREE.MeshStandardMaterial({
       color: 0x0e1a2e,
       metalness: 0.75,
       roughness: 0.32,
     });
-    const stripGeo = new THREE.BoxGeometry(0.08, 0.08, TRACK_LENGTH);
+    const hullMat = new THREE.MeshStandardMaterial({
+      color: 0x060d18,
+      metalness: 0.45,
+      roughness: 0.68,
+      depthWrite: true,
+    });
     const stripMat = new THREE.MeshBasicMaterial({
       color: COLORS.CYAN,
     });
 
     for (const side of [-1, 1]) {
+      const curbGeo = new THREE.BoxGeometry(0.32, 0.26, TRACK_LENGTH, 1, 1, ROAD_SEGMENTS);
       const curb = new THREE.Mesh(curbGeo, curbMat);
-      curb.position.set(side * railX, 0.13, -85);
+      curb.position.set(side * railX, 0.13, ROAD_CENTER_Z);
+      this._registerDeformable(curb, ROAD_CENTER_Z, false);
       this.scene.add(curb);
 
+      const stripGeo = new THREE.BoxGeometry(0.08, 0.08, TRACK_LENGTH, 1, 1, ROAD_SEGMENTS);
       const strip = new THREE.Mesh(stripGeo, stripMat);
-      strip.position.set(side * (railX - side * 0.14), 0.25, -85);
+      strip.position.set(side * (railX - side * 0.14), 0.25, ROAD_CENTER_Z);
+      this._registerDeformable(strip, ROAD_CENTER_Z, false);
       this.scene.add(strip);
     }
 
-    // Track underside beam so highway floats dramatically above the abyss
-    const baseBeam = new THREE.Mesh(
-      new THREE.BoxGeometry(TRACK_WIDTH + 0.64, 0.6, TRACK_LENGTH),
-      curbMat
+    // Solid 3.6-deep opaque bridge hull underneath road deck so crests fully occlude behind the ridge
+    const baseBeamGeo = new THREE.BoxGeometry(
+      TRACK_WIDTH + 0.64,
+      3.6,
+      TRACK_LENGTH,
+      1,
+      1,
+      ROAD_SEGMENTS
     );
-    baseBeam.position.set(0, -0.31, -85);
+    const baseBeam = new THREE.Mesh(baseBeamGeo, hullMat);
+    baseBeam.position.set(0, -1.81, ROAD_CENTER_Z);
+    this._registerDeformable(baseBeam, ROAD_CENTER_Z, false);
     this.scene.add(baseBeam);
   }
 
@@ -209,7 +298,7 @@ export class CyberWorld {
       opacity: 0.72,
     });
     const floor = new THREE.Mesh(floorGeo, floorMat);
-    floor.position.set(0, -4.4, -95);
+    floor.position.set(0, ABYSS_Y, -95);
     this.scene.add(floor);
   }
 
@@ -282,11 +371,11 @@ export class CyberWorld {
       const side = i % 2 === 0 ? -1 : 1;
       const w = 1.8 + Math.random() * 2.6;
       const d = 2.0 + Math.random() * 3.0;
-      const h = 10 + Math.random() * 26;
+      const h = 18 + Math.random() * 28;
 
       const group = new THREE.Group();
       const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), towerMat);
-      body.position.y = h / 2 - 4.4;
+      body.position.y = h / 2 + ABYSS_Y;
       group.add(body);
 
       const stripMat = i % 3 === 0 ? stripCyanMat : stripTealMat;
@@ -294,14 +383,14 @@ export class CyberWorld {
         new THREE.BoxGeometry(0.14, h * 0.78, d + 0.06),
         stripMat
       );
-      strip.position.set(-side * (w / 2 - 0.12), h * 0.48 - 4.4, 0);
+      strip.position.set(-side * (w / 2 - 0.12), h * 0.48 + ABYSS_Y, 0);
       group.add(strip);
 
       const cap = new THREE.Mesh(
         new THREE.BoxGeometry(w + 0.08, 0.18, d + 0.08),
         stripMat
       );
-      cap.position.y = h - 4.4;
+      cap.position.y = h + ABYSS_Y;
       group.add(cap);
 
       const xDist = 9.8 + Math.random() * 15.8;
@@ -393,25 +482,32 @@ export class CyberWorld {
     }
   }
 
-  update(dt, speed, playerX) {
+  update(dt, speed, playerX, worldDistance = 0) {
     // Scroll road texture toward +Z camera (increase offset.y on rotated PlaneGeometry)
     this.trackTexture.offset.y = (this.trackTexture.offset.y + (speed * dt) / TILE_LENGTH) % 1;
     this.abyssTexture.offset.y = (this.abyssTexture.offset.y + (speed * dt) / 13) % 1;
 
-    // Gentle point light follows runner horizontally
+    // Deform subdivided road deck, curbs, strips, and solid bridge hull
+    this._updateTrackElevation(worldDistance);
+
+    // Gentle point light follows runner horizontally and vertically
     this.runnerLight.position.x = THREE.MathUtils.lerp(
       this.runnerLight.position.x,
       playerX,
       Math.min(1, dt * 10)
     );
+    this.runnerLight.position.y = getRoadElevation(worldDistance) + 2.4;
 
-    // Recycle gantry arches
+    // Recycle gantry arches and seat them along course elevation/slope
     const archLoopLen = ARCH_COUNT * ARCH_SPACING;
     for (const arch of this.arches) {
       arch.position.z += speed * dt;
       if (arch.position.z > 18) {
         arch.position.z -= archLoopLen;
       }
+      const s = worldDistance - arch.position.z;
+      arch.position.y = getRoadElevation(s);
+      arch.rotation.x = Math.atan(getRoadSlope(s)) * 0.65;
     }
 
     // Recycle flanking data monoliths
@@ -426,7 +522,7 @@ export class CyberWorld {
     this.outerRing.rotation.z += dt * 0.08;
     this.innerRing.rotation.z -= dt * 0.14;
 
-    // Speed-scaled data-stream streaks
+    // Speed-scaled data-stream streaks tracking road elevation
     const speedFactor = THREE.MathUtils.clamp((speed - 12) / 55, 0, 1);
     this.streakMat.opacity = 0.24 + speedFactor * 0.56;
     const lenScale = 1 + speedFactor * 2.1;
@@ -437,7 +533,7 @@ export class CyberWorld {
       if (s.z > 18) {
         s.z -= 185;
       }
-      this._dummy.position.set(s.x, s.y, s.z);
+      this._dummy.position.set(s.x, getRoadElevation(worldDistance - s.z) + s.y, s.z);
       this._dummy.scale.set(1, 1, s.baseLen * lenScale);
       this._dummy.updateMatrix();
       this.streakMesh.setMatrixAt(i, this._dummy.matrix);

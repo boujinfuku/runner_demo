@@ -5,7 +5,7 @@ export const TRACK_LENGTH = 220;
 
 export const SPEED = {
   BASE: 22,
-  MAX_ADD: 58,
+  MAX_ADD: 116,
   TAU: 65,
   TITLE_CRUISE: 13,
   KMH_SCALE: 5,
@@ -20,15 +20,62 @@ export function toKmh(speed) {
   return Math.round(speed * SPEED.KMH_SCALE);
 }
 
+export const TERRAIN = {
+  CREST_PERIOD: 150,
+  CREST_FIRST: 72,
+  CREST_HALF_WIDTH: 44,
+  CREST_BASE_HEIGHT: 7.4,
+};
+
+export function getRoadElevation(s) {
+  const k1 = (Math.PI * 2) / 230;
+  const k2 = (Math.PI * 2) / 137;
+  const roll = 1.45 * Math.sin(s * k1) + 0.85 * Math.sin(s * k2 + 0.7);
+
+  const shifted = s - TERRAIN.CREST_FIRST;
+  const crestIndex = Math.round(shifted / TERRAIN.CREST_PERIOD);
+  const u = shifted - crestIndex * TERRAIN.CREST_PERIOD;
+  let crest = 0;
+  if (Math.abs(u) < TERRAIN.CREST_HALF_WIDTH) {
+    const heightMod = 1 + 0.11 * Math.sin(crestIndex * 1.9 + 0.4);
+    const c = Math.cos((Math.PI * u) / (2 * TERRAIN.CREST_HALF_WIDTH));
+    crest = TERRAIN.CREST_BASE_HEIGHT * heightMod * c * c;
+  }
+
+  return roll + crest;
+}
+
+export function getRoadSlope(s) {
+  const k1 = (Math.PI * 2) / 230;
+  const k2 = (Math.PI * 2) / 137;
+  const dRoll = 1.45 * k1 * Math.cos(s * k1) + 0.85 * k2 * Math.cos(s * k2 + 0.7);
+
+  const shifted = s - TERRAIN.CREST_FIRST;
+  const crestIndex = Math.round(shifted / TERRAIN.CREST_PERIOD);
+  const u = shifted - crestIndex * TERRAIN.CREST_PERIOD;
+  let dCrest = 0;
+  if (Math.abs(u) < TERRAIN.CREST_HALF_WIDTH) {
+    const w = TERRAIN.CREST_HALF_WIDTH;
+    const heightMod = 1 + 0.11 * Math.sin(crestIndex * 1.9 + 0.4);
+    dCrest =
+      -TERRAIN.CREST_BASE_HEIGHT *
+      heightMod *
+      (Math.PI / (2 * w)) *
+      Math.sin((Math.PI * u) / w);
+  }
+
+  return dRoll + dCrest;
+}
+
 export const PLAYER = {
   Z: 0,
-  LANE_LERP_RATE: 18,
+  LANE_LERP_RATE: 21,
   HIT_HALF_W: 0.42,
   HIT_HALF_Z: 0.45,
 };
 
 export const OBSTACLE = {
-  SPAWN_Z: -155,
+  SPAWN_Z: -170,
   DESPAWN_Z: 14,
   HIT_HALF_W: 0.62,
   HIT_HALF_Z: 0.62,
