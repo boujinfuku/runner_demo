@@ -24,6 +24,7 @@ const HERO_CAM_Z_OFFSET = -1.1;
 
 export class CyberRunnerGame {
   constructor() {
+    this.gameRoot = document.getElementById('game-root');
     this.canvas = document.getElementById('game-canvas');
     this.hud = document.getElementById('hud');
     this.titleOverlay = document.getElementById('title-overlay');
@@ -56,6 +57,8 @@ export class CyberRunnerGame {
     this.soundBtn = document.getElementById('sound-btn');
 
     this.audio = new SoundEngine();
+    this.audio.onBgmStateChange = () => this._syncBgmAttribute();
+    this._syncBgmAttribute();
 
     // Game state
     this.state = 'title';
@@ -175,6 +178,12 @@ export class CyberRunnerGame {
     }
   }
 
+  _syncBgmAttribute() {
+    if (this.gameRoot) {
+      this.gameRoot.dataset.bgm = this.audio.isBgmPlaying() ? 'playing' : 'stopped';
+    }
+  }
+
   _updateSoundButton() {
     if (!this.soundBtn) return;
     const muted = this.audio.isMuted();
@@ -191,6 +200,7 @@ export class CyberRunnerGame {
     window.addEventListener('resize', () => this._handleResize());
     window.addEventListener('pointerdown', (e) => this._handlePointerDown(e));
     window.addEventListener('keydown', (e) => this._handleKeyDown(e));
+    document.addEventListener('visibilitychange', () => this.audio.setTabHidden(document.hidden));
 
     if (this.startBtn) {
       this.startBtn.addEventListener('click', (e) => {
@@ -340,6 +350,7 @@ export class CyberRunnerGame {
 
   startGame() {
     this.audio.unlock();
+    this.audio.stopBgm();
     this.state = 'starting';
     this.startTimer = 0;
     this.launchTriggered = false;
@@ -384,6 +395,7 @@ export class CyberRunnerGame {
   }
 
   _handleCrash() {
+    this.audio.stopBgm();
     this.state = 'dying';
     this.dyingTimer = DYING_DURATION;
     this.shakeAmount = 0.65;
@@ -528,6 +540,7 @@ export class CyberRunnerGame {
       } else {
         this.state = 'playing';
         this.speed = SPEED.BASE;
+        this.audio.startBgm(this.speed);
         this.hintTimer = HINT_DURATION;
         this.hintDismissed = false;
         if (this.tapHint) this.tapHint.classList.remove('hidden');
@@ -549,6 +562,7 @@ export class CyberRunnerGame {
     } else if (this.state === 'playing') {
       this.elapsed += dt;
       this.speed = getSpeed(this.elapsed);
+      this.audio.setBgmSpeed(this.speed);
       this.distance += this.speed * dt;
       this.worldDistance += this.speed * dt;
       this.score = Math.floor(this.distance * 10);
@@ -650,6 +664,12 @@ export class CyberRunnerGame {
       },
       get facingYaw() {
         return self.runner.facingYaw;
+      },
+      get bgmActive() {
+        return self.audio.isBgmActive();
+      },
+      get bgmPlaying() {
+        return self.audio.isBgmPlaying();
       },
       get speed() {
         return self.speed;
