@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>CYBER RUNNER — 3Dサイバー3レーンランナー</title>
+  <meta name="description" content="サイバー空間の一本道を駆け抜ける3D 3レーンランナーゲーム。画面左右のタップ（または矢印キー）でレーンを移動し、迫る柱状の障害物を回避しよう。" />
+  <meta name="theme-color" content="#040914" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23040914'/%3E%3Cpath d='M32 10 50 50 32 41 14 50Z' fill='%2300e5ff'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&family=Orbitron:wght@600;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <main id="game-root">
+    <canvas id="game-canvas" aria-label="CYBER RUNNER 3Dゲーム画面"></canvas>
+
+    <!-- Edge tap & collision visual feedback layers -->
+    <div id="tap-feedback-left" class="tap-feedback tap-feedback-left" aria-hidden="true"></div>
+    <div id="tap-feedback-right" class="tap-feedback tap-feedback-right" aria-hidden="true"></div>
+    <div id="damage-flash" class="damage-flash" aria-hidden="true"></div>
+
+    <!-- Playing HUD -->
+    <header id="hud" class="hud hidden" aria-label="ゲームステータス">
+      <div class="hud-block hud-left">
+        <div class="hud-label">SCORE</div>
+        <div id="score-value" class="hud-value hud-score">0</div>
+        <div class="hud-sub">BEST <span id="best-value">0</span></div>
+      </div>
+
+      <div class="hud-block hud-center">
+        <div class="speed-readout">
+          <span id="speed-value" class="hud-speed">110</span>
+          <span class="hud-unit">km/h</span>
+        </div>
+        <div class="speed-bar-track" aria-hidden="true">
+          <div id="speed-bar-fill" class="speed-bar-fill"></div>
+        </div>
+        <div id="time-value" class="hud-time">0.0s</div>
+      </div>
+
+      <div class="hud-block hud-right">
+        <button id="sound-btn" class="icon-btn" type="button" aria-label="サウンドをミュートにする" aria-pressed="true">
+          <svg class="sound-icon sound-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <svg class="sound-icon sound-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+          <span class="sound-label">ON</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Initial in-game tap hint -->
+    <div id="tap-hint" class="tap-hint hidden" aria-hidden="true">
+      <div class="tap-hint-side">← 左タップ</div>
+      <div class="tap-hint-divider"></div>
+      <div class="tap-hint-side">右タップ →</div>
+    </div>
+
+    <!-- Title Overlay -->
+    <section id="title-overlay" class="overlay" aria-labelledby="game-title">
+      <div class="panel">
+        <h1 id="game-title" class="game-title">CYBER RUNNER</h1>
+        <p class="game-subtitle">サイバー空間の一本道を駆け抜けろ</p>
+
+        <div class="control-legend" aria-label="操作方法">
+          <div class="control-item">
+            <span class="control-key">左タップ / ←</span>
+            <span class="control-desc">左レーンへ</span>
+          </div>
+          <div class="control-item">
+            <span class="control-key">右タップ / →</span>
+            <span class="control-desc">右レーンへ</span>
+          </div>
+        </div>
+
+        <p class="game-note">柱状の障害物を避け続けよう。時間経過とともに加速します。</p>
+
+        <div id="title-best-wrap" class="best-strip hidden">
+          BEST SCORE <strong id="title-best-value">0</strong>
+        </div>
+
+        <button id="start-btn" class="primary-btn" type="button">スタート</button>
+      </div>
+    </section>
+
+    <!-- Game Over Overlay -->
+    <section id="gameover-overlay" class="overlay hidden" aria-labelledby="gameover-title">
+      <div class="panel">
+        <h2 id="gameover-title" class="gameover-title">GAME OVER</h2>
+        <div id="new-record-badge" class="new-record hidden">NEW RECORD</div>
+
+        <dl class="stats-grid">
+          <div class="stat-cell">
+            <dt>スコア</dt>
+            <dd id="final-score-value">0</dd>
+          </div>
+          <div class="stat-cell">
+            <dt>走行距離</dt>
+            <dd id="final-distance-value">0 m</dd>
+          </div>
+          <div class="stat-cell">
+            <dt>生存時間</dt>
+            <dd id="final-time-value">0.0 s</dd>
+          </div>
+          <div class="stat-cell">
+            <dt>最高速度</dt>
+            <dd id="final-maxspeed-value">110 km/h</dd>
+          </div>
+        </dl>
+
+        <div class="best-strip">
+          BEST SCORE <strong id="final-best-value">0</strong>
+        </div>
+
+        <button id="retry-btn" class="primary-btn" type="button">もう一度プレイ</button>
+      </div>
+    </section>
+
+    <!-- WebGL Unavailable Fallback -->
+    <section id="webgl-error" class="overlay hidden" aria-live="polite">
+      <div class="panel">
+        <h2 class="gameover-title">WebGL非対応</h2>
+        <p class="game-note">このブラウザ環境では3D描画（WebGL）を利用できません。WebGLが有効な最新ブラウザでアクセスしてください。</p>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
