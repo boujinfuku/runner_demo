@@ -1,7 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 import {
   COLORS,
-  createCurveFrame,
   getRoadElevation,
   getRoadSlope,
   LANE_WIDTH,
@@ -36,24 +35,21 @@ export class CyberWorld {
     this._buildMonoliths();
     this._buildHorizonLandmark();
     this._buildSpeedStreaks();
-    this._updateTrackGeometry(0, createCurveFrame(0));
+    this._updateTrackElevation(0);
   }
 
   _registerDeformable(mesh, centerZ, updateNormals = false) {
     const pos = mesh.geometry.attributes.position;
     const count = pos.count;
-    const baseX = new Float32Array(count);
     const baseY = new Float32Array(count);
     const baseZ = new Float32Array(count);
     for (let i = 0; i < count; i++) {
-      baseX[i] = pos.getX(i);
       baseY[i] = pos.getY(i);
       baseZ[i] = pos.getZ(i);
     }
     mesh.frustumCulled = false;
     this.deformableMeshes.push({
       geometry: mesh.geometry,
-      baseX,
       baseY,
       baseZ,
       centerZ,
@@ -61,7 +57,7 @@ export class CyberWorld {
     });
   }
 
-  _updateTrackGeometry(worldDistance, curveFrame) {
+  _updateTrackElevation(worldDistance) {
     const elevCache = new Map();
     const slopeCache = new Map();
 
@@ -92,7 +88,6 @@ export class CyberWorld {
       for (let i = 0; i < count; i++) {
         const localZ = entry.baseZ[i];
         const worldZ = entry.centerZ + localZ;
-        pos.setX(i, entry.baseX[i] + curveFrame.x(worldZ));
         pos.setY(i, entry.baseY[i] + sampleElev(worldZ));
         if (norm) {
           const slope = sampleSlope(worldZ);
@@ -399,7 +394,6 @@ export class CyberWorld {
       group.add(cap);
 
       const xDist = 9.8 + Math.random() * 15.8;
-      group.userData.baseX = side * xDist;
       group.position.set(side * xDist, 0, 18 - (i / MONOLITH_COUNT) * MONOLITH_SPAN);
       this.scene.add(group);
       this.monoliths.push(group);
@@ -488,15 +482,13 @@ export class CyberWorld {
     }
   }
 
-  update(dt, speed, playerX, worldDistance = 0, curveFrame = null) {
-    const curve = curveFrame || createCurveFrame(worldDistance);
-
+  update(dt, speed, playerX, worldDistance = 0) {
     // Scroll road texture toward +Z camera (increase offset.y on rotated PlaneGeometry)
     this.trackTexture.offset.y = (this.trackTexture.offset.y + (speed * dt) / TILE_LENGTH) % 1;
     this.abyssTexture.offset.y = (this.abyssTexture.offset.y + (speed * dt) / 13) % 1;
 
-    // Deform subdivided road deck, curbs, strips, and solid bridge hull (elevation + curve)
-    this._updateTrackGeometry(worldDistance, curve);
+    // Deform subdivided road deck, curbs, strips, and solid bridge hull
+    this._updateTrackElevation(worldDistance);
 
     // Gentle point light follows runner horizontally and vertically
     this.runnerLight.position.x = THREE.MathUtils.lerp(
@@ -506,7 +498,7 @@ export class CyberWorld {
     );
     this.runnerLight.position.y = getRoadElevation(worldDistance) + 2.4;
 
-    // Recycle gantry arches and seat them along course elevation, slope, and curve
+    // Recycle gantry arches and seat them along course elevation/slope
     const archLoopLen = ARCH_COUNT * ARCH_SPACING;
     for (const arch of this.arches) {
       arch.position.z += speed * dt;
@@ -514,28 +506,23 @@ export class CyberWorld {
         arch.position.z -= archLoopLen;
       }
       const s = worldDistance - arch.position.z;
-      arch.position.x = curve.x(arch.position.z);
       arch.position.y = getRoadElevation(s);
-      arch.rotation.order = 'YXZ';
-      arch.rotation.y = curve.yaw(arch.position.z);
       arch.rotation.x = Math.atan(getRoadSlope(s)) * 0.65;
     }
 
-    // Recycle flanking data monoliths following the curving canyon
+    // Recycle flanking data monoliths
     for (const m of this.monoliths) {
       m.position.z += speed * dt;
       if (m.position.z > 20) {
         m.position.z -= MONOLITH_SPAN;
       }
-      m.position.x = (m.userData.baseX || 0) + curve.x(m.position.z);
     }
 
-    // Subtle horizon ring rotation and gentle lateral drift with the curve
-    this.horizonGroup.position.x = curve.x(-182) * 0.55;
+    // Subtle horizon ring rotation
     this.outerRing.rotation.z += dt * 0.08;
     this.innerRing.rotation.z -= dt * 0.14;
 
-    // Speed-scaled data-stream streaks tracking road elevation & curve
+    // Speed-scaled data-stream streaks tracking road elevation
     const speedFactor = THREE.MathUtils.clamp((speed - 12) / 55, 0, 1);
     this.streakMat.opacity = 0.24 + speedFactor * 0.56;
     const lenScale = 1 + speedFactor * 2.1;
@@ -546,11 +533,7 @@ export class CyberWorld {
       if (s.z > 18) {
         s.z -= 185;
       }
-      this._dummy.position.set(
-        s.x + curve.x(s.z),
-        getRoadElevation(worldDistance - s.z) + s.y,
-        s.z
-      );
+      this._dummy.position.set(s.x, getRoadElevation(worldDistance - s.z) + s.y, s.z);
       this._dummy.scale.set(1, 1, s.baseLen * lenScale);
       this._dummy.updateMatrix();
       this.streakMesh.setMatrixAt(i, this._dummy.matrix);

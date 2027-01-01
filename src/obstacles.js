@@ -1,7 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 import {
   COLORS,
-  createCurveFrame,
   getRoadElevation,
   getRoadSlope,
   LANES,
@@ -140,19 +139,16 @@ export class ObstacleManager {
     return null;
   }
 
-  _spawnPillar(lane, z, worldDistance = 0, curveFrame = null) {
+  _spawnPillar(lane, z, worldDistance = 0) {
     const item = this._acquire();
     if (!item) return null;
-    const curve = curveFrame || createCurveFrame(worldDistance);
     item.active = true;
     item.lane = lane;
     item.x = lane * LANE_WIDTH;
     item.z = z;
     item.passed = false;
     const s = worldDistance - z;
-    item.group.position.set(item.x + curve.x(item.z), getRoadElevation(s), item.z);
-    item.group.rotation.order = 'YXZ';
-    item.group.rotation.y = curve.yaw(item.z);
+    item.group.position.set(item.x, getRoadElevation(s), item.z);
     item.group.rotation.x = Math.atan(getRoadSlope(s));
     item.group.visible = true;
     return item;
@@ -163,7 +159,7 @@ export class ObstacleManager {
     return this._spawnPillar(clamped, z, worldDistance);
   }
 
-  _spawnWave(elapsed, speed, worldDistance = 0, curveFrame = null) {
+  _spawnWave(elapsed, speed, worldDistance = 0) {
     let blockCount;
     if (elapsed < 6) {
       blockCount = 1;
@@ -210,7 +206,7 @@ export class ObstacleManager {
     }
 
     for (const lane of blocked) {
-      this._spawnPillar(lane, OBSTACLE.SPAWN_Z, worldDistance, curveFrame);
+      this._spawnPillar(lane, OBSTACLE.SPAWN_Z, worldDistance);
     }
 
     const timeGap = Math.max(0.48, 0.90 - elapsed * 0.007);
@@ -244,13 +240,12 @@ export class ObstacleManager {
     this.animTime = 0;
   }
 
-  update(dt, speed, elapsed, playerX, worldDistance = 0, curveFrame = null) {
-    const curve = curveFrame || createCurveFrame(worldDistance);
+  update(dt, speed, elapsed, playerX, worldDistance = 0) {
     this.animTime += dt;
 
     this.distToNextWave -= speed * dt;
     if (this.distToNextWave <= 0) {
-      this._spawnWave(elapsed, speed, worldDistance, curve);
+      this._spawnWave(elapsed, speed, worldDistance);
     }
 
     let hit = null;
@@ -263,9 +258,7 @@ export class ObstacleManager {
       const prevZ = item.z;
       item.z += speed * dt;
       const s = worldDistance - item.z;
-      item.group.position.set(item.x + curve.x(item.z), getRoadElevation(s), item.z);
-      item.group.rotation.order = 'YXZ';
-      item.group.rotation.y = curve.yaw(item.z);
+      item.group.position.set(item.x, getRoadElevation(s), item.z);
       item.group.rotation.x = Math.atan(getRoadSlope(s));
 
       // Bobbing hazard ring animation
@@ -296,15 +289,12 @@ export class ObstacleManager {
     return { hit, passedCount };
   }
 
-  syncToTerrain(dt, worldDistance = 0, curveFrame = null) {
-    const curve = curveFrame || createCurveFrame(worldDistance);
+  syncToTerrain(dt, worldDistance = 0) {
     this.animTime += dt;
     for (const item of this.pool) {
       if (!item.active) continue;
       const s = worldDistance - item.z;
-      item.group.position.set(item.x + curve.x(item.z), getRoadElevation(s), item.z);
-      item.group.rotation.order = 'YXZ';
-      item.group.rotation.y = curve.yaw(item.z);
+      item.group.position.set(item.x, getRoadElevation(s), item.z);
       item.group.rotation.x = Math.atan(getRoadSlope(s));
 
       const bob = 0.5 + 0.5 * Math.sin(this.animTime * 4.5 + item.phase);

@@ -1,8 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { SoundEngine } from './audio.js';
 import {
-  createCurveFrame,
-  getRoadCurvature,
   getRoadElevation,
   getRoadSlope,
   getSpeed,
@@ -90,9 +88,6 @@ export class CyberRunnerGame {
     this.camZOffset = HERO_CAM_Z_OFFSET;
     this.camY = getRoadElevation(this.worldDistance) + this.baseCamY;
     this.camLookY = getRoadElevation(this.worldDistance) + 1.35;
-    this.camLookX = 0;
-    this.camRoll = 0;
-    this.currentCurveFrame = createCurveFrame(this.worldDistance);
 
     this._lastFrameTime = 0;
     this._rafId = null;
@@ -115,7 +110,7 @@ export class CyberRunnerGame {
       getRoadElevation(this.worldDistance),
       getRoadSlope(this.worldDistance)
     );
-    this.world.update(0.001, 0, 0, this.worldDistance, this.currentCurveFrame);
+    this.world.update(0.001, 0, 0, this.worldDistance);
 
     this._bindEvents();
     this._updateSoundButton();
@@ -505,18 +500,7 @@ export class CyberRunnerGame {
       this.shakeAmount = Math.max(0, this.shakeAmount - dt * 1.35);
     }
 
-    const curveLeadX = this.currentCurveFrame ? this.currentCurveFrame.x(-26) * 0.38 : 0;
-    const targetLookX = this.playerX * 0.25 + curveLeadX;
-    this.camLookX = THREE.MathUtils.lerp(this.camLookX, targetLookX, 1 - Math.exp(-8 * dt));
-    this.camera.lookAt(this.camLookX, this.camLookY, -18);
-
-    const k0 = getRoadCurvature(this.worldDistance);
-    const targetRoll =
-      this.state === 'playing'
-        ? THREE.MathUtils.clamp(-k0 * this.speed * 0.45, -0.055, 0.055)
-        : 0;
-    this.camRoll = THREE.MathUtils.lerp(this.camRoll, targetRoll, 1 - Math.exp(-6 * dt));
-    this.camera.rotation.z = this.camRoll;
+    this.camera.lookAt(this.playerX * 0.25, this.camLookY, -18);
   }
 
   _loop(now) {
@@ -526,13 +510,12 @@ export class CyberRunnerGame {
 
     if (this.state === 'title') {
       this.speed = 0;
-      this.currentCurveFrame = createCurveFrame(this.worldDistance);
       this.runner.setPosition(
         0,
         getRoadElevation(this.worldDistance),
         getRoadSlope(this.worldDistance)
       );
-      this.world.update(dt, 0, 0, this.worldDistance, this.currentCurveFrame);
+      this.world.update(dt, 0, 0, this.worldDistance);
       this.runner.update(dt, 0, 0, 'title');
     } else if (this.state === 'starting') {
       this.startTimer += dt;
@@ -564,13 +547,12 @@ export class CyberRunnerGame {
         startProgress = null;
       }
 
-      this.currentCurveFrame = createCurveFrame(this.worldDistance);
       this.runner.setPosition(
         0,
         getRoadElevation(this.worldDistance),
         getRoadSlope(this.worldDistance)
       );
-      this.world.update(dt, this.speed, 0, this.worldDistance, this.currentCurveFrame);
+      this.world.update(dt, this.speed, 0, this.worldDistance);
       if (startProgress) {
         this.runner.update(dt, this.speed, 0, 'starting', startProgress);
       } else {
@@ -612,7 +594,6 @@ export class CyberRunnerGame {
         this.playerX = targetX;
       }
       this.lateralVelocity = (this.playerX - prevX) / dt;
-      this.currentCurveFrame = createCurveFrame(this.worldDistance);
       this.runner.setPosition(
         this.playerX,
         getRoadElevation(this.worldDistance),
@@ -625,7 +606,7 @@ export class CyberRunnerGame {
         if (this.hintTimer <= 0) this._dismissTapHint();
       }
 
-      this.world.update(dt, this.speed, this.playerX, this.worldDistance, this.currentCurveFrame);
+      this.world.update(dt, this.speed, this.playerX, this.worldDistance);
       this.runner.update(dt, this.speed, this.lateralVelocity, 'playing');
 
       const { hit } = this.obstacles.update(
@@ -633,8 +614,7 @@ export class CyberRunnerGame {
         this.speed,
         this.elapsed,
         this.playerX,
-        this.worldDistance,
-        this.currentCurveFrame
+        this.worldDistance
       );
       if (hit) {
         this._handleCrash();
@@ -642,29 +622,27 @@ export class CyberRunnerGame {
 
       this._updateHud();
     } else if (this.state === 'dying') {
-      // Stop forward motion at impact site and keep all pillars locked to terrain & curve
-      this.currentCurveFrame = createCurveFrame(this.worldDistance);
+      // Stop forward motion at impact site and keep all pillars locked to terrain
       this.runner.setPosition(
         this.playerX,
         getRoadElevation(this.worldDistance),
         getRoadSlope(this.worldDistance)
       );
-      this.world.update(dt, 0, this.playerX, this.worldDistance, this.currentCurveFrame);
-      this.obstacles.syncToTerrain(dt, this.worldDistance, this.currentCurveFrame);
+      this.world.update(dt, 0, this.playerX, this.worldDistance);
+      this.obstacles.syncToTerrain(dt, this.worldDistance);
       this.runner.update(dt, 0, 0, 'dying');
       this.dyingTimer -= dt;
       if (this.dyingTimer <= 0) {
         this._showGameOver();
       }
     } else if (this.state === 'gameover') {
-      this.currentCurveFrame = createCurveFrame(this.worldDistance);
       this.runner.setPosition(
         this.playerX,
         getRoadElevation(this.worldDistance),
         getRoadSlope(this.worldDistance)
       );
-      this.world.update(dt, 0, this.playerX, this.worldDistance, this.currentCurveFrame);
-      this.obstacles.syncToTerrain(dt, this.worldDistance, this.currentCurveFrame);
+      this.world.update(dt, 0, this.playerX, this.worldDistance);
+      this.obstacles.syncToTerrain(dt, this.worldDistance);
       this.runner.update(dt, 0, 0, 'gameover');
     }
 
@@ -713,9 +691,6 @@ export class CyberRunnerGame {
       },
       get slope() {
         return getRoadSlope(self.worldDistance);
-      },
-      get curvature() {
-        return getRoadCurvature(self.worldDistance);
       },
       get score() {
         return self.score;
