@@ -8,7 +8,7 @@ export const SPEED = {
   MAX_ADD: 116,
   TAU: 65,
   TITLE_CRUISE: 13,
-  KMH_SCALE: 5,
+  KMH_SCALE: 3.6,
 };
 
 export function getSpeed(elapsedSeconds) {
@@ -18,6 +18,82 @@ export function getSpeed(elapsedSeconds) {
 
 export function toKmh(speed) {
   return Math.round(speed * SPEED.KMH_SCALE);
+}
+
+export const CURVE = {
+  PERIOD: 145,
+  FIRST: 40,
+  LENGTH: 95,
+  BASE_CURVATURE: 0.0028,
+  PATTERN: [1, -1, 1, 0, -1, 1, -1, -1, 1, 0],
+};
+
+export function getRoadCurvature(s) {
+  const shifted = s - CURVE.FIRST;
+  if (shifted < 0) return 0;
+  const idx = Math.floor(shifted / CURVE.PERIOD);
+  const local = shifted - idx * CURVE.PERIOD;
+  if (local >= CURVE.LENGTH) return 0;
+  const dir = CURVE.PATTERN[idx % CURVE.PATTERN.length];
+  if (dir === 0) return 0;
+  const t = local / CURVE.LENGTH;
+  const weight = 0.5 * (1 - Math.cos(Math.PI * 2 * t));
+  return dir * CURVE.BASE_CURVATURE * weight;
+}
+
+const CURVE_MIN_Z = -195;
+const CURVE_MAX_Z = 25;
+const CURVE_STEP = 1.0;
+const CURVE_SAMPLES = Math.round((CURVE_MAX_Z - CURVE_MIN_Z) / CURVE_STEP) + 1;
+
+export function createCurveFrame(worldDistance) {
+  const dMin = -CURVE_MAX_Z; // -25 (behind runner)
+  const dMax = -CURVE_MIN_Z; // +195 (ahead of runner)
+  const xs = new Float32Array(CURVE_SAMPLES);
+  const ms = new Float32Array(CURVE_SAMPLES);
+  const zeroIdx = Math.round((0 - dMin) / CURVE_STEP);
+
+  // Forward integration from d = 0 (ahead of runner, z < 0)
+  for (let i = zeroIdx + 1; i < CURVE_SAMPLES; i++) {
+    const dPrev = dMin + (i - 1) * CURVE_STEP;
+    const kPrev = getRoadCurvature(worldDistance + dPrev);
+    const kCurr = getRoadCurvature(worldDistance + dPrev + CURVE_STEP);
+    const kMid = 0.5 * (kPrev + kCurr);
+    ms[i] = ms[i - 1] + kMid * CURVE_STEP;
+    xs[i] = xs[i - 1] + 0.5 * (ms[i - 1] + ms[i]) * CURVE_STEP;
+  }
+
+  // Backward integration from d = 0 (behind runner, z > 0)
+  for (let i = zeroIdx - 1; i >= 0; i--) {
+    const dCurr = dMin + i * CURVE_STEP;
+    const kCurr = getRoadCurvature(worldDistance + dCurr);
+    const kNext = getRoadCurvature(worldDistance + dCurr + CURVE_STEP);
+    const kMid = 0.5 * (kCurr + kNext);
+    ms[i] = ms[i + 1] - kMid * CURVE_STEP;
+    xs[i] = xs[i + 1] - 0.5 * (ms[i] + ms[i + 1]) * CURVE_STEP;
+  }
+
+  const sample = (arr, z) => {
+    const d = -z;
+    const f = (d - dMin) / CURVE_STEP;
+    if (f <= 0) return arr[0];
+    if (f >= CURVE_SAMPLES - 1) return arr[CURVE_SAMPLES - 1];
+    const i = Math.floor(f);
+    const frac = f - i;
+    return arr[i] + (arr[i + 1] - arr[i]) * frac;
+  };
+
+  return {
+    x(z) {
+      return sample(xs, z);
+    },
+    slope(z) {
+      return sample(ms, z);
+    },
+    yaw(z) {
+      return -Math.atan(sample(ms, z));
+    },
+  };
 }
 
 export const TERRAIN = {
