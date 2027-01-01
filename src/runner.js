@@ -86,6 +86,26 @@ export class CyberRunner {
     chest.position.set(0, 1.36, -0.01);
     this.bodyPivot.add(chest);
 
+    // Front chest core emblem (clearly distinguishes front face when facing camera +Z)
+    const chestCore = new THREE.Mesh(
+      new THREE.BoxGeometry(0.11, 0.11, 0.03),
+      this.visorMat
+    );
+    chestCore.position.set(0, 1.37, -0.145);
+    chestCore.rotation.z = Math.PI / 4;
+    this.bodyPivot.add(chestCore);
+
+    const chestBarGeo = new THREE.BoxGeometry(0.14, 0.03, 0.025);
+    const chestBarL = new THREE.Mesh(chestBarGeo, this.accentMat);
+    chestBarL.position.set(-0.125, 1.43, -0.142);
+    chestBarL.rotation.z = -0.32;
+    this.bodyPivot.add(chestBarL);
+
+    const chestBarR = new THREE.Mesh(chestBarGeo, this.accentMat);
+    chestBarR.position.set(0.125, 1.43, -0.142);
+    chestBarR.rotation.z = 0.32;
+    this.bodyPivot.add(chestBarR);
+
     // Upper back pack / spine housing (high readability from chase camera +Z)
     const backPack = new THREE.Mesh(
       new THREE.BoxGeometry(0.28, 0.28, 0.11),
@@ -148,13 +168,13 @@ export class CyberRunner {
     helmet.scale.set(0.95, 1.04, 1.08);
     this.headGroup.add(helmet);
 
-    // Wrap-around glowing cyan visor
+    // Wrap-around glowing cyan visor centered symmetrically across front (-Z)
     const visor = new THREE.Mesh(
-      new THREE.TorusGeometry(0.125, 0.022, 8, 20, Math.PI * 1.45),
+      new THREE.TorusGeometry(0.128, 0.024, 8, 24, Math.PI * 1.1),
       this.visorMat
     );
     visor.rotation.x = Math.PI / 2;
-    visor.rotation.z = Math.PI * 0.275;
+    visor.rotation.z = Math.PI * 0.95;
     visor.position.set(0, 0.015, 0);
     this.headGroup.add(visor);
 
@@ -251,6 +271,13 @@ export class CyberRunner {
     );
     kneeGuard.position.set(0, 0, -0.04);
     knee.add(kneeGuard);
+
+    const kneeLight = new THREE.Mesh(
+      new THREE.BoxGeometry(0.082, 0.032, 0.022),
+      this.accentMat
+    );
+    kneeLight.position.set(0, 0.005, -0.098);
+    knee.add(kneeLight);
 
     const shin = new THREE.Mesh(
       new THREE.CylinderGeometry(0.066, 0.052, 0.42, 8),
@@ -401,6 +428,26 @@ export class CyberRunner {
     }
   }
 
+  emitLaunchBurst() {
+    const baseX = this.root.position.x;
+    const baseY = this.root.position.y;
+    const baseZ = this.root.position.z;
+    for (let i = 0; i < 14; i++) {
+      const spreadX = (Math.random() - 0.5) * 1.6;
+      this._spawnParticle(
+        baseX + (Math.random() - 0.5) * 0.42,
+        baseY + 0.14 + Math.random() * 0.35,
+        baseZ + 0.18 + Math.random() * 0.15,
+        spreadX,
+        0.5 + Math.random() * 1.8,
+        5.5 + Math.random() * 6.5,
+        i % 2 === 0 ? COLORS.CYAN_BRIGHT : COLORS.CYAN,
+        0.30 + Math.random() * 0.16,
+        1.0 + Math.random() * 0.8
+      );
+    }
+  }
+
   triggerDash(dir) {
     this.dashPulse = 1;
     this.emitLaneBurst(dir);
@@ -427,11 +474,12 @@ export class CyberRunner {
     this.groundRingGroup.rotation.x = Math.atan(slope);
   }
 
-  reset() {
+  reset(initialYaw = Math.PI) {
+    this.facingYaw = initialYaw;
     this.root.position.set(0, 0, PLAYER.Z);
     this.bodyPivot.position.set(0, 0, 0);
-    this.bodyPivot.rotation.set(-0.14, 0, 0);
-    this.headGroup.rotation.set(0.1, 0, 0);
+    this.bodyPivot.rotation.set(0, initialYaw, 0);
+    this.headGroup.rotation.set(0, 0, 0);
     this.groundRingGroup.visible = true;
     this.groundRingGroup.rotation.x = 0;
     this.groundRingMat.color.setHex(COLORS.CYAN);
@@ -442,6 +490,16 @@ export class CyberRunner {
     this.edgeBumpTilt = 0;
     this.currentGroundY = 0;
     this.currentSlope = 0;
+
+    // Neutral athletic standing pose
+    this.leftLeg.hip.rotation.set(0.08, 0, 0);
+    this.leftLeg.knee.rotation.set(-0.16, 0, 0);
+    this.rightLeg.hip.rotation.set(0.08, 0, 0);
+    this.rightLeg.knee.rotation.set(-0.16, 0, 0);
+    this.leftArm.shoulder.rotation.set(0.14, 0, -0.14);
+    this.leftArm.elbow.rotation.set(0.55, 0, 0);
+    this.rightArm.shoulder.rotation.set(0.14, 0, 0.14);
+    this.rightArm.elbow.rotation.set(0.55, 0, 0);
 
     for (const p of this.particles) {
       p.life = 0;
@@ -469,10 +527,11 @@ export class CyberRunner {
     }
   }
 
-  update(dt, speed, lateralVelocity, state) {
+  update(dt, speed, lateralVelocity, state, startProgress = null) {
     this._updateParticles(dt);
 
     if (state === 'dying' || state === 'gameover') {
+      this.facingYaw = 0;
       this.crashTime += dt;
       const t = Math.min(1, this.crashTime / 0.52);
       const easeOut = 1 - Math.pow(1 - t, 3);
@@ -480,6 +539,7 @@ export class CyberRunner {
       this.bodyPivot.position.y = -0.36 * easeOut + Math.sin(t * Math.PI) * 0.28;
       this.bodyPivot.position.z = 0.85 * easeOut;
       this.bodyPivot.rotation.x = -0.18 + 0.92 * easeOut;
+      this.bodyPivot.rotation.y = 0;
       this.bodyPivot.rotation.z = THREE.MathUtils.lerp(
         this.bodyPivot.rotation.z,
         0.38 * easeOut,
@@ -503,27 +563,136 @@ export class CyberRunner {
       return;
     }
 
-    // Running cadence (title jog vs full sprint scaling with speed)
-    const omega =
-      state === 'title'
-        ? 7.2
-        : 9.5 + Math.max(0, speed - 22) * 0.14;
+    if (state === 'title') {
+      this.facingYaw = Math.PI;
+      this.stridePhase += dt * 2.4;
+      const breath = Math.sin(this.stridePhase);
+
+      this.bodyPivot.position.y = breath * 0.025;
+      this.bodyPivot.position.z = 0;
+      this.bodyPivot.rotation.set(-0.04, this.facingYaw, 0);
+      this.headGroup.rotation.set(0.05 + breath * 0.025, 0, 0);
+
+      // Poised athletic ready stance facing the camera (+Z)
+      this.leftLeg.hip.rotation.set(0.08, 0, 0);
+      this.leftLeg.knee.rotation.set(-0.16, 0, 0);
+      this.rightLeg.hip.rotation.set(0.08, 0, 0);
+      this.rightLeg.knee.rotation.set(-0.16, 0, 0);
+
+      this.leftArm.shoulder.rotation.set(0.14 + breath * 0.03, 0, -0.15);
+      this.leftArm.elbow.rotation.set(0.55, 0, 0);
+      this.rightArm.shoulder.rotation.set(0.14 + breath * 0.03, 0, 0.15);
+      this.rightArm.elbow.rotation.set(0.55, 0, 0);
+
+      this.groundRingGroup.scale.setScalar(1.0 + breath * 0.05);
+      this.groundRingMat.opacity = 0.56 + breath * 0.1;
+      return;
+    }
+
+    if (state === 'starting' && startProgress) {
+      const { phase, turnT = 0, launchT = 0 } = startProgress;
+
+      if (phase === 'hold') {
+        this.facingYaw = Math.PI;
+        this.bodyPivot.position.set(0, 0, 0);
+        this.bodyPivot.rotation.set(-0.05, this.facingYaw, 0);
+        this.headGroup.rotation.set(0.04, 0, 0);
+
+        this.leftLeg.hip.rotation.set(0.08, 0, 0);
+        this.leftLeg.knee.rotation.set(-0.16, 0, 0);
+        this.rightLeg.hip.rotation.set(0.08, 0, 0);
+        this.rightLeg.knee.rotation.set(-0.16, 0, 0);
+        this.leftArm.shoulder.rotation.set(0.14, 0, -0.15);
+        this.leftArm.elbow.rotation.set(0.55, 0, 0);
+        this.rightArm.shoulder.rotation.set(0.14, 0, 0.15);
+        this.rightArm.elbow.rotation.set(0.55, 0, 0);
+
+        this.groundRingGroup.scale.setScalar(1.08);
+        this.groundRingMat.opacity = 0.72;
+        return;
+      }
+
+      if (phase === 'turn') {
+        // Cubic ease-in-out 180-degree turnaround: PI (+Z camera) -> 0 (-Z course)
+        const eased =
+          turnT < 0.5
+            ? 4 * turnT * turnT * turnT
+            : 1 - Math.pow(-2 * turnT + 2, 3) / 2;
+        this.facingYaw = Math.PI * (1 - eased);
+        const stepArc = Math.sin(turnT * Math.PI);
+
+        this.bodyPivot.position.y = stepArc * 0.08;
+        this.bodyPivot.position.z = 0;
+        const lean = THREE.MathUtils.lerp(-0.05, -0.18, eased);
+        this.bodyPivot.rotation.set(lean, this.facingYaw, -stepArc * 0.08);
+        this.headGroup.rotation.x = -lean * 0.65;
+
+        // Athletic pivot step lifting right knee slightly while arms tuck into sprint posture
+        this.rightLeg.hip.rotation.x = 0.08 + stepArc * 0.42;
+        this.rightLeg.knee.rotation.x = -0.16 - stepArc * 0.58;
+        this.leftLeg.hip.rotation.x = 0.08 - stepArc * 0.22;
+        this.leftLeg.knee.rotation.x = -0.16 - stepArc * 0.16;
+
+        this.leftArm.shoulder.rotation.x = THREE.MathUtils.lerp(0.14, 0.25, eased);
+        this.leftArm.shoulder.rotation.z = -0.15;
+        this.leftArm.elbow.rotation.x = THREE.MathUtils.lerp(0.55, 1.0, eased);
+        this.rightArm.shoulder.rotation.x = THREE.MathUtils.lerp(0.14, -0.25, eased);
+        this.rightArm.shoulder.rotation.z = 0.15;
+        this.rightArm.elbow.rotation.x = THREE.MathUtils.lerp(0.55, 1.0, eased);
+
+        this.groundRingGroup.scale.setScalar(1.06 + stepArc * 0.14);
+        this.groundRingMat.opacity = 0.62 + stepArc * 0.22;
+        return;
+      }
+
+      // phase === 'launch': accelerate smoothly from pivot into full sprint
+      this.facingYaw = 0;
+      const launchOmega = 9.5 + launchT * 1.5;
+      this.stridePhase += launchOmega * dt;
+      const s = Math.sin(this.stridePhase);
+      const c = Math.cos(this.stridePhase);
+      const amp = 0.52 + launchT * 0.24;
+
+      this.bodyPivot.position.y = Math.abs(c) * (0.06 + launchT * 0.045);
+      this.bodyPivot.position.z = 0;
+      const slopeTilt = Math.atan(this.currentSlope) * 0.35;
+      const targetLean = -0.24 + launchT * 0.06 + slopeTilt;
+      this.bodyPivot.rotation.set(targetLean, 0, 0);
+      this.headGroup.rotation.x = -targetLean * 0.72;
+
+      this.leftLeg.hip.rotation.x = s * amp;
+      this.rightLeg.hip.rotation.x = -s * amp;
+      this.leftLeg.knee.rotation.x = -Math.min(1.35, Math.max(0, -c) * 1.15 + 0.14);
+      this.rightLeg.knee.rotation.x = -Math.min(1.35, Math.max(0, c) * 1.15 + 0.14);
+
+      this.leftArm.shoulder.rotation.x = -s * amp * 0.85;
+      this.rightArm.shoulder.rotation.x = s * amp * 0.85;
+      this.leftArm.shoulder.rotation.z = -0.16;
+      this.rightArm.shoulder.rotation.z = 0.16;
+      this.leftArm.elbow.rotation.x = 0.96 + Math.max(0, -s) * 0.4;
+      this.rightArm.elbow.rotation.x = 0.96 + Math.max(0, s) * 0.4;
+
+      this.groundRingGroup.scale.setScalar(1.22 - launchT * 0.16);
+      this.groundRingMat.opacity = 0.78 - launchT * 0.24;
+      return;
+    }
+
+    // Playing: full sprint scaling with speed
+    this.facingYaw = 0;
+    const omega = 9.5 + Math.max(0, speed - 22) * 0.14;
     this.stridePhase += omega * dt;
 
     const s = Math.sin(this.stridePhase);
     const c = Math.cos(this.stridePhase);
-    const amp = state === 'title' ? 0.58 : 0.72 + Math.min(0.24, Math.max(0, speed - 22) * 0.005);
+    const amp = 0.72 + Math.min(0.24, Math.max(0, speed - 22) * 0.005);
 
     // Bounce vertically twice per full stride cycle
-    this.bodyPivot.position.y = Math.abs(c) * (state === 'title' ? 0.065 : 0.105);
+    this.bodyPivot.position.y = Math.abs(c) * 0.105;
     this.bodyPivot.position.z = 0;
 
     // Forward sprint lean (-Z is forward -> negative rotation.x), gently tilted with course slope
     const slopeTilt = Math.atan(this.currentSlope) * 0.35;
-    const targetLean =
-      (state === 'title'
-        ? -0.14
-        : -0.16 - Math.min(0.12, Math.max(0, speed - 22) * 0.0022)) + slopeTilt;
+    const targetLean = -0.16 - Math.min(0.12, Math.max(0, speed - 22) * 0.0022) + slopeTilt;
 
     this.edgeBumpTilt = THREE.MathUtils.lerp(this.edgeBumpTilt, 0, Math.min(1, dt * 14));
     this.dashPulse = Math.max(0, this.dashPulse - dt * 3.8);

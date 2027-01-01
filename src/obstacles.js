@@ -55,11 +55,11 @@ export class ObstacleManager {
       depthWrite: false,
     });
 
-    this.basePadGeo = new THREE.CylinderGeometry(0.95, 0.95, 0.04, 8);
+    this.basePadGeo = new THREE.CylinderGeometry(0.95, 0.98, 0.10, 8);
     this.baseBorderGeo = new THREE.RingGeometry(0.84, 0.98, 8);
     this.baseBorderGeo.rotateX(-Math.PI / 2);
 
-    this.collarGeo = new THREE.CylinderGeometry(0.56, 0.62, 0.28, 6);
+    this.collarGeo = new THREE.CylinderGeometry(0.56, 0.66, 0.48, 6);
     this.topCapGeo = new THREE.CylinderGeometry(0.46, 0.58, 0.32, 6);
     this.hazardRingGeo = new THREE.TorusGeometry(0.62, 0.055, 8, 24);
     this.hazardRingGeo.rotateX(Math.PI / 2);
@@ -76,13 +76,13 @@ export class ObstacleManager {
       const group = new THREE.Group();
       group.visible = false;
 
-      // Lane warning base pad for immediate readability
+      // Lane warning base pad for immediate readability (embedded below deck to avoid gaps on crests)
       const pad = new THREE.Mesh(this.basePadGeo, this.padMat);
-      pad.position.y = 0.025;
+      pad.position.y = -0.01;
       group.add(pad);
 
       const border = new THREE.Mesh(this.baseBorderGeo, this.padBorderMat);
-      border.position.y = 0.05;
+      border.position.y = 0.045;
       group.add(border);
 
       // Tall hexagonal glowing energy pillar
@@ -90,9 +90,9 @@ export class ObstacleManager {
       core.position.y = height / 2;
       group.add(core);
 
-      // Metallic bottom & top collars
+      // Metallic bottom & top collars (bottom extends to -0.20 into deck)
       const bottomCollar = new THREE.Mesh(this.collarGeo, this.darkMat);
-      bottomCollar.position.y = 0.12;
+      bottomCollar.position.y = 0.04;
       group.add(bottomCollar);
 
       const topCap = new THREE.Mesh(this.topCapGeo, this.darkMat);
@@ -287,5 +287,18 @@ export class ObstacleManager {
     }
 
     return { hit, passedCount };
+  }
+
+  syncToTerrain(dt, worldDistance = 0) {
+    this.animTime += dt;
+    for (const item of this.pool) {
+      if (!item.active) continue;
+      const s = worldDistance - item.z;
+      item.group.position.set(item.x, getRoadElevation(s), item.z);
+      item.group.rotation.x = Math.atan(getRoadSlope(s));
+
+      const bob = 0.5 + 0.5 * Math.sin(this.animTime * 4.5 + item.phase);
+      item.ring.position.y = 0.65 + bob * (item.height - 1.25);
+    }
   }
 }

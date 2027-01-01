@@ -147,6 +147,39 @@ export class SoundEngine {
     });
   }
 
+  playLaunch() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    const osc1 = this.ctx.createOscillator();
+    const osc2 = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+
+    osc1.type = 'triangle';
+    osc2.type = 'sawtooth';
+    osc1.frequency.setValueAtTime(260, now);
+    osc1.frequency.exponentialRampToValueAtTime(780, now + 0.15);
+    osc2.frequency.setValueAtTime(130, now);
+    osc2.frequency.exponentialRampToValueAtTime(390, now + 0.15);
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(900, now);
+    filter.frequency.exponentialRampToValueAtTime(2200, now + 0.15);
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.095, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.165);
+
+    osc1.connect(filter);
+    osc2.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + 0.175);
+    osc2.stop(now + 0.175);
+  }
+
   playMilestone() {
     if (!this._ready()) return;
     const now = this.ctx.currentTime;
